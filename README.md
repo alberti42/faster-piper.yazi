@@ -19,6 +19,14 @@ ya pkg add alberti42/faster-piper
 
 ### Windows
 
+**Windows is untested.** The plugin is developed on macOS and Linux, and
+nobody has yet confirmed a working preview on Windows. Several
+Windows-specific defects have been fixed by inspection rather than by
+running the plugin there, so treat the platform as unsupported until a user
+reports otherwise.
+
+What is expected to be required:
+
 Like `piper.yazi`, this plugin runs your command through a POSIX shell, so a
 `sh` must be reachable on `PATH`, for instance from
 [MSYS2](https://www.msys2.org), Cygwin, or Git for Windows. Note that a default
@@ -26,6 +34,12 @@ Git for Windows installation puts only `C:\Program Files\Git\cmd` on `PATH`,
 which contains no `sh.exe`; enable *Use Git and optional Unix tools from the
 Command Prompt* at install time, or add `C:\Program Files\Git\usr\bin`
 yourself. Preview recipes are POSIX shell, not `cmd`, on every platform.
+
+Please report your experience, working or not, in
+[issue #2](https://github.com/alberti42/faster-piper.yazi/issues/2), which
+collects everything Windows-related. A confirmation that previews render
+correctly is very valuable: once it is confirm correct Windows behavior, a new
+release will be made announcing the Windows support.
 
 ## Motivation
 

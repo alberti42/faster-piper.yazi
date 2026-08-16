@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+The Windows fixes below were made by inspection; the plugin has still never
+been run on Windows. See
+[issue #2](https://github.com/alberti42/faster-piper.yazi/issues/2).
+
 ### Fixed
 
 - A preview could stay blank, or keep showing the previous output, for up to a
@@ -42,8 +46,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- A `Windows` section in the README, stating that a POSIX `sh` on `PATH` is
-  required and how to obtain one there.
+- A `Windows` section in the README, stating that the platform is untested,
+  that a POSIX `sh` on `PATH` is required and how to obtain one there, and
+  pointing at issue #2 for reports.
 
 ### Changed
 
