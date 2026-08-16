@@ -7,6 +7,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Windows: the preview command is now spawned with `CYGWIN=noupcaseenv`, as
+  `piper.yazi` does. A Cygwin-derived `sh` (Git Bash, MSYS2) upper-cases the
+  environment inherited from a native process, which turned `$w`, `$h` and `$t`
+  into `$W`, `$H` and `$T` and left the recipe reading empty values.
+- Windows: the cache header and the visible page are now read in Lua instead of
+  through `sed`. `sed` is not on the default `PATH` there even when a POSIX
+  shell is installed, which made every preview fail. A trailing `\r` is stripped
+  while reading, so a cache written by a Windows shell parses like a Unix one.
+- Windows: paths are now escaped with `ya.quote(path, true)`. The default form
+  escapes for the host shell, which on Windows is `cmd`, producing quoting that
+  `sh` misreads (`%` becomes `%%cd:~,`, and arguments are wrapped in `"`).
+- A file whose name contains `%` no longer aborts the preview with `invalid use
+  of '%' in replacement string`. The substituted path is a `gsub` replacement,
+  where `%` introduces a capture reference, so it now gets doubled. This
+  affected all platforms.
+
+### Changed
+
+- Paging no longer spawns a process per peek, since the page is now sliced in
+  Lua.
+
+### Documentation
+
+- The README states that a POSIX `sh` on `PATH` is required, and how to get one
+  on Windows.
+
 ## [1.1.0] - 2026-08-16
 
 This release is required for Yazi 26.8.15. Earlier versions of the plugin no

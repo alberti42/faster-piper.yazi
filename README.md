@@ -17,6 +17,16 @@ prompt to upgrade. If you cannot upgrade Yazi, use
 ya pkg add alberti42/faster-piper
 ```
 
+### Windows
+
+Like `piper.yazi`, this plugin runs your command through a POSIX shell, so a
+`sh` must be reachable on `PATH`, for instance from
+[MSYS2](https://www.msys2.org), Cygwin, or Git for Windows. Note that a default
+Git for Windows installation puts only `C:\Program Files\Git\cmd` on `PATH`,
+which contains no `sh.exe`; enable *Use Git and optional Unix tools from the
+Command Prompt* at install time, or add `C:\Program Files\Git\usr\bin`
+yourself. Preview recipes are POSIX shell, not `cmd`, on every platform.
+
 ## Motivation
 
 The original [`piper.yazi`](https://github.com/yazi-rs/plugins/tree/main/piper.yazi)

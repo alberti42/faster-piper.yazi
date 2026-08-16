@@ -156,6 +156,41 @@ local function split_lines(s)
   return t
 end
 
+----------------------------------------------------------------------
+-- read_line_range(path, first, last) -> lines, err
+--
+-- Return lines [first, last] (1-based, inclusive) of a text file as a
+-- table of strings, each WITHOUT its trailing newline. A trailing \r is
+-- dropped too, so a cache written through a Windows shell parses exactly
+-- like one written under Unix.
+--
+-- This replaces `sed -n '<first>,<last>p'`. Yazi also runs on Windows,
+-- where `sed` is absent from the default PATH even when a POSIX shell is
+-- installed (Git for Windows keeps it in usr\bin, off PATH). For the few
+-- lines we need, spawning a process per peek costs more than reading the
+-- file here anyway.
+----------------------------------------------------------------------
+local function read_line_range(path, first, last)
+  local fh, err = io.open(path, "r")
+  if not fh then
+    return nil, tostring(err)
+  end
+
+  local out, i = {}, 0
+  for line in fh:lines() do
+    i = i + 1
+    if i >= first then
+      out[#out + 1] = (line:gsub("\r$", ""))
+    end
+    if i >= last then
+      break
+    end
+  end
+  fh:close()
+
+  return out, nil
+end
+
 function M.format(job, lines)
   local format = job.args.format
   if format ~= "url" then
@@ -366,35 +401,9 @@ end
 ----------------------------------------------------------------------
 read_cache_header = function(cache_path)
   -- Read the first HEADER.N lines at once
-  local spec = string.format("1,%dp", HEADER.N)
-
-  local out, err = Command("sed")
-    :arg({ "-n", spec, tostring(cache_path) })
-    :stdout(Command.PIPED)
-    :stderr(Command.PIPED)
-    :stdin(Command.NULL)
-    :output()
-
-  if not out then
+  local lines, err = read_line_range(tostring(cache_path), 1, HEADER.N)
+  if not lines then
     return nil, err
-  end
-  if not out.status.success then
-    return nil, out.stderr
-  end
-
-  local txt = out.stdout or ""
-  if txt == "" then
-    return nil, "empty cache header"
-  end
-
-  -- Split into lines (WITHOUT losing empty cmd lines)
-  -- Keep at most HEADER.N lines.
-  local lines = {}
-  local i = 0
-  for line in txt:gmatch("([^\n]*)\n") do
-    i = i + 1
-    lines[i] = line
-    if i >= HEADER.N then break end
   end
 
   if #lines < HEADER.N then
@@ -482,11 +491,20 @@ local function generate_cache(job, cache_path)
   end
 
   -- 2) Expand "$1" safely for external tools
-  local final = tpl:gsub('"$1"', ya.quote(source_path))
+  --
+  -- ya.quote() escapes for the *host* shell by default, which on Windows is
+  -- cmd: it would turn `%` into `%%cd:~,` and quote with `"`. Everything here
+  -- is fed to `sh`, so we force POSIX escaping with the second argument.
+  --
+  -- The `%` in the replacement string is doubled because gsub reads `%1`,
+  -- `%0`, ... as capture references; a path containing `%` would otherwise
+  -- raise "invalid use of '%' in replacement string".
+  local quoted_source = ya.quote(source_path, true):gsub("%%", "%%%%")
+  local final = tpl:gsub('"$1"', quoted_source)
 
-  local quoted_path = ya.quote(tostring(cache_path))
+  local quoted_path = ya.quote(tostring(cache_path), true)
   local tmp_url = Url(tostring(cache_path) .. ".tmp")
-  local tmp_path = ya.quote(tostring(tmp_url))
+  local tmp_path = ya.quote(tostring(tmp_url), true)
 
   -- 3) Generate content into cache_path (temporary), then build header+content into tmp, then mv
   --
@@ -516,6 +534,11 @@ local function generate_cache(job, cache_path)
     :env("t", current_theme())
     :env("FP_TPL", tpl) -- EXACT template string we used
     :env("FP_VER", HEADER.VERSION) -- header layout marker
+    -- Windows: a Cygwin-derived `sh` (Git Bash, MSYS2) upper-cases the
+    -- environment it inherits from a native process, which would turn our
+    -- $w/$h/$t into $W/$H/$T and leave the recipe reading empty values.
+    -- Harmless everywhere else. piper.yazi does the same.
+    :env("CYGWIN", "noupcaseenv")
     :stdin(Command.NULL)
     :stdout(Command.NULL)
     :stderr(Command.PIPED)
@@ -776,31 +799,19 @@ function M:peek(job)
   local start = skip + content_first_line()
   local stop  = start + limit - 1
 
-  local qpath = tostring(cache_path)
-  local range = string.format("%d,%dp", start, stop)
-
-  local out, err = Command("sed")
-    :arg({ "-n", range, qpath })
-    :stdout(Command.PIPED)
-    :stderr(Command.PIPED)
-    :stdin(Command.NULL)
-    :output()
-
-  if not out then
-    ya.preview_widget(job, ui.Text.parse("faster-piper: sed(slice): " .. tostring(err)):area(job.area))
-    return
-  end
-  if not out.status.success then
-    ya.preview_widget(job, ui.Text.parse("faster-piper: sed(slice): " .. out.stderr):area(job.area))
+  local lines, err = read_line_range(tostring(cache_path), start, stop)
+  if not lines then
+    ya.preview_widget(job, ui.Text.parse("faster-piper: read(slice): " .. tostring(err)):area(job.area))
     return
   end
 
-  -- out.stdout contains the slice (already excludes the header line)
+  -- The slice starts past the header, so it is pure content.
+  local slice = #lines > 0 and (table.concat(lines, "\n") .. "\n") or ""
+
   if job.args.format == "url" then
-    local lines = split_lines(out.stdout)
-    ya.preview_widget(job, M.format(job, lines))
+    ya.preview_widget(job, M.format(job, split_lines(slice)))
   else
-    ya.preview_widget(job, ui.Text.parse(out.stdout):area(job.area))
+    ya.preview_widget(job, ui.Text.parse(slice):area(job.area))
   end
 end
 
