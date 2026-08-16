@@ -9,6 +9,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A preview could stay blank, or keep showing the previous output, for up to a
+  minute. Yazi drops the coroutine of a peek it no longer needs, which skipped
+  the code that releases the generation lock; every later peek of that file then
+  waited on a lock nobody held and gave up with `locked-timeout`. The lock is
+  now released from a to-be-closed variable, which Lua closes on that path too.
+  Two peeks in quick succession are enough to trigger this, so it showed up on
+  startup and whenever a previewer multiplexer such as `mux.yazi` re-peeked a
+  folder.
+- A generator killed halfway no longer leaves a headerless stump in place of a
+  valid cache: output is written to per-instance scratch files and published
+  with a single rename. Two generators racing for the same preview can no longer
+  overwrite each other's temporary file either.
+- Failing to take the lock now generates the preview anyway instead of reporting
+  `locked-timeout`, which is safe because each generator publishes its own
+  result atomically.
 - Windows: the preview command is now spawned with `CYGWIN=noupcaseenv`, as
   `piper.yazi` does. A Cygwin-derived `sh` (Git Bash, MSYS2) upper-cases the
   environment inherited from a native process, which turned `$w`, `$h` and `$t`

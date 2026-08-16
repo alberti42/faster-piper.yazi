@@ -311,15 +311,33 @@ local function get_cache_path(job)
   return Url(tostring(base)), nil
 end
 
-local function lock_path_for(cache_path)
+-- Identify this Yazi instance. Used to keep the lock and the scratch
+-- files of two instances previewing the same file apart.
+local function instance_id()
   local app_id = ya.id and ya.id("app") or nil
-
-  local str_id = "noid"
   if app_id and app_id.value then
-    str_id = tostring(app_id.value)
+    return tostring(app_id.value)
   end
+  return "noid"
+end
+
+local function lock_path_for(cache_path)
   -- faster-piper lock system
-  return Url(string.format("%s_FP_%s.lock", tostring(cache_path), str_id))
+  return Url(string.format("%s_FP_%s.lock", tostring(cache_path), instance_id()))
+end
+
+----------------------------------------------------------------------
+-- Scratch files used while generating one cache entry.
+--
+-- They are named per instance and per cache entry, so two generators
+-- racing for the same preview (different instances, or a lock that was
+-- broken as stale) never write the same scratch path. The finished file
+-- appears at cache_path through a single rename, so a reader sees either
+-- the previous cache or the new one, never a half-written mixture.
+----------------------------------------------------------------------
+local function scratch_paths_for(cache_path)
+  local base = string.format("%s_FP_%s", tostring(cache_path), instance_id())
+  return Url(base .. ".out"), Url(base .. ".hdr")
 end
 
 local function lock_is_held(cache_path)
@@ -385,8 +403,18 @@ local function acquire_lock(lock_path, timeout_ms)
   return false
 end
 
+----------------------------------------------------------------------
+-- Release a held lock, synchronously.
+--
+-- This deliberately avoids fs.remove(): that is an async Yazi API, and
+-- the release must also work from a to-be-closed handler, where the
+-- coroutine can no longer yield ("attempt to yield across a C-call
+-- boundary"). os.remove() is plain C and removes an empty directory on
+-- POSIX. On Windows it refuses directories, so an abandoned lock there
+-- still has to wait for LOCK_TTL_SEC; nothing else breaks.
+----------------------------------------------------------------------
 local function release_lock(lock_path)
-  fs.remove("dir_all", lock_path)
+  os.remove(tostring(lock_path))
 end
 
 ----------------------------------------------------------------------
@@ -502,11 +530,17 @@ local function generate_cache(job, cache_path)
   local quoted_source = ya.quote(source_path, true):gsub("%%", "%%%%")
   local final = tpl:gsub('"$1"', quoted_source)
 
+  local out_url, hdr_url = scratch_paths_for(cache_path)
+  local out_path = ya.quote(tostring(out_url), true)
+  local hdr_path = ya.quote(tostring(hdr_url), true)
   local quoted_path = ya.quote(tostring(cache_path), true)
-  local tmp_url = Url(tostring(cache_path) .. ".tmp")
-  local tmp_path = ya.quote(tostring(tmp_url), true)
 
-  -- 3) Generate content into cache_path (temporary), then build header+content into tmp, then mv
+  -- 3) Generate content into a scratch file, prepend the header into a
+  --    second one, then rename that over cache_path.
+  --
+  --    cache_path itself is never written in place: a generator that is
+  --    killed halfway (Yazi cancels superseded peeks) would otherwise
+  --    leave a headerless stump where a perfectly good cache used to be.
   --
   -- - We trim whitespace from wc output to avoid leading spaces.
   -- - We also trim $w and $h to be safe.
@@ -519,13 +553,18 @@ local function generate_cache(job, cache_path)
     mv %s %s
   ]],
     final,
-    quoted_path,
-    quoted_path,
-    quoted_path,
-    tmp_path,
-    tmp_path,
+    out_path,
+    out_path,
+    out_path,
+    hdr_path,
+    hdr_path,
     quoted_path
   )
+
+  local function discard_scratch()
+    fs.remove("file", out_url)
+    fs.remove("file", hdr_url)
+  end
 
   local child, err = Command("sh")
     :arg({ "-c", cmd })
@@ -546,25 +585,26 @@ local function generate_cache(job, cache_path)
 
   if not child then
     ya.err("faster-piper: failed to spawn: " .. tostring(err))
-    fs.remove("file", cache_path)
-    fs.remove("file", tmp_url)
+    discard_scratch()
     return false
   end
 
   local output, werr = child:wait_with_output()
   if not output then
     ya.err("faster-piper: wait failed: " .. tostring(werr))
-    fs.remove("file", cache_path)
-    fs.remove("file", tmp_url)
+    discard_scratch()
     return false
   end
 
   if not output.status.success then
     ya.err("faster-piper: command failed (code=" .. tostring(output.status.code) .. "): " .. tostring(output.stderr))
-    fs.remove("file", cache_path)
-    fs.remove("file", tmp_url)
+    discard_scratch()
     return false
   end
+
+  -- The content scratch file has served its purpose; the header one was
+  -- renamed away by the shell.
+  fs.remove("file", out_url)
 
   -- 4) Sanity-check the newly written header
   local hdr, herr = read_cache_header(cache_path)
@@ -590,24 +630,38 @@ local function ensure_cache(job)
     return cache_path
   end
 
-  -- Acquire lock
+  -- Acquire lock. It only deduplicates work: a generator that fails to
+  -- get it still produces a correct cache, because every generator
+  -- writes its own scratch files and publishes them with one rename.
   local lock_path = lock_path_for(cache_path)
-  local ok = acquire_lock(lock_path, TIME_OUT_LOCK)
-  if not ok then
-    return nil, "locked-timeout"
-  end
+  local locked = acquire_lock(lock_path, TIME_OUT_LOCK)
 
-  -- Re-check after acquiring (someone else may have generated it)
+  -- Hand the lock back on every exit path, including the one Yazi takes
+  -- when it abandons this peek.
+  --
+  -- Yazi drops the coroutine of a superseded peek at whatever await point
+  -- it has reached, so anything written after generate_cache() simply
+  -- never runs. A to-be-closed variable is closed even then, and is the
+  -- only hook we get. Without it a single abandoned peek wedges every
+  -- later peek of that file until LOCK_TTL_SEC expires; Yazi peeks twice
+  -- in quick succession on startup, which is enough to hit this on a
+  -- generator as cheap as `eza --tree`.
+  local _lock <close> = setmetatable({}, {
+    __close = function()
+      if locked then
+        release_lock(lock_path)
+      end
+    end,
+  })
+
+  -- Re-check: whoever held the lock may have generated it meanwhile.
+  -- This also covers the timed-out case, where we go on to generate
+  -- without the lock rather than reporting failure.
   if cache_is_fresh(job, cache_path) then
-    release_lock(lock_path)
     return cache_path
   end
 
-  local gen_ok = generate_cache(job, cache_path)
-
-  release_lock(lock_path)
-
-  if not gen_ok then
+  if not generate_cache(job, cache_path) then
     return nil, "generate-failed"
   end
 
