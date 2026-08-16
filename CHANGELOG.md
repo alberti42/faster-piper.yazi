@@ -25,15 +25,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   where `%` introduces a capture reference, so it now gets doubled. This
   affected all platforms.
 
+### Added
+
+- A `Windows` section in the README, stating that a POSIX `sh` on `PATH` is
+  required and how to obtain one there.
+
 ### Changed
 
 - Paging no longer spawns a process per peek, since the page is now sliced in
   Lua.
-
-### Documentation
-
-- The README states that a POSIX `sh` on `PATH` is required, and how to get one
-  on Windows.
 
 ## [1.1.0] - 2026-08-16
 
