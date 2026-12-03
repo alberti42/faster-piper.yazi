@@ -113,10 +113,11 @@ end
 --
 -- How:
 --   Yazi exposes the underlying path via `url.path`, and says whether this
---   Url is a search result through `Url.spec.is_search`, which Yazi 26.9
---   renamed to `Url.spec.is_view` (sxyazi/yazi#4335). A release without that
---   field raises "attempt to get an unknown field" instead of returning nil,
---   so probe both once and keep the name the running Yazi actually has.
+--   Url is a search result through `Url.spec.is_search`. Yazi builds made
+--   from `main` after 26.9.1 rename it to `Url.spec.is_view`
+--   (sxyazi/yazi#4335). A release without that field raises "attempt to get
+--   an unknown field" instead of returning nil, so probe both once and keep
+--   the name the running Yazi actually has.
 --
 -- Behavior:
 --   - For search URLs: return tostring(url.path)
