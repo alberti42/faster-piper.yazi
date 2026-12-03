@@ -5,6 +5,17 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- Previews failed with `attempt to get an unknown field 'is_search'` on Yazi
+  builds made from `main` after 26.9.1, because `Url.spec.is_search` was
+  renamed to `Url.spec.is_view` (sxyazi/yazi#4335), and reading a field the
+  running release does not have raises instead of returning nil. The plugin now
+  probes for the field the running Yazi has, so it keeps working on
+  26.8.15–26.9.1 and on the next release without pinning either name.
+
 ## [1.1.1] - 2026-08-16
 
 The Windows fixes below were made by inspection; the plugin has still never

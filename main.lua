@@ -112,16 +112,39 @@ end
 --   External commands (bat, glow, tar, etc.) expect a plain filesystem path.
 --
 -- How:
---   Yazi already exposes the underlying path via `url.path`, and also tells
---   us whether this Url comes from search using `url.spec.is_search`.
+--   Yazi exposes the underlying path via `url.path`, and says whether this
+--   Url is a search result through `Url.spec.is_search`, which Yazi 26.9
+--   renamed to `Url.spec.is_view` (sxyazi/yazi#4335). A release without that
+--   field raises "attempt to get an unknown field" instead of returning nil,
+--   so probe both once and keep the name the running Yazi actually has.
 --
 -- Behavior:
 --   - For search URLs: return tostring(url.path)
 --   - For regular file URLs: return tostring(url)
 --   - Defensive fallback: if url.path is missing/empty, fall back to tostring(url)
 ----------------------------------------------------------------------
+
+-- Search-result flag on Url.spec for this Yazi release: a field name, or
+-- false once we know the release has neither (releases before 26.8.15).
+local search_flag
+
+local function is_search_url(url)
+  if search_flag == nil then
+    search_flag = false
+    for _, flag in ipairs({ "is_view", "is_search" }) do
+      if pcall(function()
+        return url.spec[flag]
+      end) then
+        search_flag = flag
+        break
+      end
+    end
+  end
+  return search_flag and url.spec[search_flag] == true
+end
+
 local function fs_path(url)
-  if url and url.spec.is_search then
+  if url and is_search_url(url) then
     local p = url.path
     if p then
       local s = tostring(p)
