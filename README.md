@@ -10,8 +10,9 @@ and efficient scrolling for large outputs.
 
 **Requires Yazi 26.8.15 or newer.** Earlier versions lack the `th.icon:match` and
 `Url.spec.is_search` APIs this plugin uses, and Yazi will refuse to load it with a
-prompt to upgrade. If you cannot upgrade Yazi, use
-[`piper.yazi`](https://github.com/yazi-rs/plugins/tree/main/piper.yazi) instead.
+prompt to upgrade. Yazi builds made from `main` after 26.9.1 rename
+`Url.spec.is_search` to `Url.spec.is_view`; the plugin works with either name. If you
+cannot upgrade Yazi, use [`piper.yazi`](https://github.com/yazi-rs/plugins/tree/main/piper.yazi) instead.
 
 ```sh
 ya pkg add alberti42/faster-piper
